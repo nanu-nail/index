@@ -83,3 +83,13 @@ git push -u origin main
 ## 目前需要店家補上的資料
 
 品牌正式名稱與介紹、聯絡方式、社群網址、服務項目與價格、款式分類、營業日（目前只設定每日時段）、取消及遲到政策、作品授權圖片。以上沒有資料的項目不應當作正式營業資訊對外宣稱。
+
+## 新預約 Email 通知（選用）
+
+1. 在 Google Apps Script 建立獨立專案，把 `apps-script/Code.gs` 貼到編輯器。
+2. 到「專案設定 → 指令碼屬性」設定 `FIREBASE_PROJECT_ID`（與網站使用的 Firebase Project ID 相同），以及 `BOOKING_NOTIFICATION_EMAIL`（店主收件信箱）。
+3. 選「部署 → 新增部署作業 → 網頁應用程式」，執行身分選「我」，存取權選「任何人」，並授權寄信與對外網路請求。複製以 `/exec` 結尾的部署網址。
+4. 在本機 `.env` 或 GitHub 的 Actions Repository Variables 設定 `VUE_APP_BOOKING_NOTIFICATION_URL` 為該網址。GitHub Pages 需重新跑部署工作流程才能讀到新設定。
+5. 從網站用測試帳號送出一筆預約，再確認收件匣及 Apps Script 的執行紀錄。
+
+網站在 Firestore 寫入成功後發送通知請求。端點會使用客人的 Firebase ID token 透過 Firestore 驗證讀取權限，再檢查預約擁有人、狀態與建立時間。只處理建立 24 小時內的待確認預約，並記錄已寄送的預約編號。預約成功畫面不等待寄信；如果請求未送達或寄信失敗，此版本不會自動補寄。

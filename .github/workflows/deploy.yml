@@ -36,6 +36,7 @@ jobs:
           VUE_APP_FIREBASE_STORAGE_BUCKET: ${{ vars.VUE_APP_FIREBASE_STORAGE_BUCKET }}
           VUE_APP_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VUE_APP_FIREBASE_MESSAGING_SENDER_ID }}
           VUE_APP_FIREBASE_APP_ID: ${{ vars.VUE_APP_FIREBASE_APP_ID }}
+          VUE_APP_BOOKING_NOTIFICATION_URL: ${{ vars.VUE_APP_BOOKING_NOTIFICATION_URL }}
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact

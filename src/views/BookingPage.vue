@@ -167,6 +167,7 @@ import {
   getBookingSettings,
   getTaipeiDateString
 } from '../services/bookings'
+import { requestBookingNotification } from '../services/bookingNotifications'
 import { auth, firebaseConfigured } from '../services/firebase'
 import formatDuration from '../utils/formatDuration'
 
@@ -465,6 +466,9 @@ export default {
           settings: this.settings
         })
         this.step = 'success'
+        requestBookingNotification(bookingUser, this.bookingId).catch(() => {
+          console.warn('無法送出預約通知請求。')
+        })
         this.generateLineQrCode()
       } catch (error) {
         const isConflict = error.code === 'aborted'
