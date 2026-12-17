@@ -17,16 +17,27 @@
       <PageNotice v-else-if="error" title="查詢失敗" tone="warning">{{ error }}</PageNotice>
       <template v-else>
         <section class="income-grid" aria-label="月份收入統計">
-          <article class="income-card income-card--primary"><span>已完成收入</span><strong>{{ money(summary.completedIncome) }}</strong><small>僅計入已完成且金額已確定的訂單</small></article>
+          <article class="income-card income-card--primary"><span>本月預估總額</span><strong>{{ money(summary.completedIncome + summary.projectedIncome) }}</strong><small>已完成收入 ＋ 待完成預約金額</small></article>
+          <article class="income-card"><span>已完成收入</span><strong>{{ money(summary.completedIncome) }}</strong><small>僅計入已完成且金額已確定的訂單</small></article>
           <article class="income-card"><span>待完成預約金額</span><strong>{{ money(summary.projectedIncome) }}</strong><small>待確認與已確認，共 {{ summary.projectedCount }} 筆</small></article>
-          <article class="income-card"><span>已完成訂單</span><strong>{{ summary.completedCount }}<em>筆</em></strong><small>當月全部訂單 {{ bookings.length }} 筆</small></article>
-          <article class="income-card"><span>已取消訂單</span><strong>{{ summary.cancelledCount }}<em>筆</em></strong><small>取消訂單不計入收入或預計金額</small></article>
+          <article class="income-card"><span>已完成訂單</span><strong>{{ summary.completedCount }}<em>筆</em></strong><small>剩餘 {{ summary.projectedCount }} 筆待完成</small></article>
         </section>
         <PageNotice v-if="summary.completedUnpricedCount || summary.projectedUnpricedCount" title="部分訂單尚待填寫金額" tone="warning">已完成 {{ summary.completedUnpricedCount }} 筆、待完成 {{ summary.projectedUnpricedCount }} 筆尚未報價，未列入金額合計。私訊報價的主服務即使有加購，也須先確定最終金額。</PageNotice>
         <p class="income-note">{{ monthLabel }} · 依施作日期歸屬月份；優先使用訂單最終金額，未調整則採原服務價格加上加購。統計為收入，尚未扣除成本。</p>
+        <AdminBookingCalendar history :month="selectedMonth" :bookings="bookings" @change="changeMonth" />
         <section class="orders-panel" aria-labelledby="orders-title">
-          <header class="orders-heading"><div><p class="eyebrow">MONTHLY ORDERS</p><h2 id="orders-title">訂單明細 <span>{{ filteredBookings.length }} 筆</span></h2></div><label>訂單狀態<select v-model="statusFilter"><option value="all">全部狀態</option><option value="pending">待確認</option><option value="confirmed">已確認</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label></header>
-          <p class="filter-note">狀態篩選僅影響下方清單，上方統計維持整月合計。</p>
+          <header class="orders-heading">
+            <div><p class="eyebrow">MONTHLY ORDERS</p><h2 id="orders-title">訂單明細 <span>{{ filteredBookings.length }} 筆</span></h2></div>
+            <label>訂單狀態
+              <select v-model="statusFilter">
+                <option value="confirmed">已確認／已完成</option>
+                <option value="pending">待確認</option>
+                <option value="cancelled">已取消</option>
+                <option value="all">全部訂單</option>
+              </select>
+            </label>
+          </header>
+          <p class="filter-note">狀態篩選僅影響下方清單，月曆與統計維持整月顯示。</p>
           <div v-if="!filteredBookings.length" class="history-message">{{ bookings.length ? '此月份沒有符合狀態的訂單。' : '此月份尚無訂單。' }}</div>
           <div v-else class="order-list">
             <article v-for="booking in filteredBookings" :key="booking.id" class="order-row">
@@ -43,6 +54,7 @@
 </template>
 
 <script>
+import AdminBookingCalendar from '../components/AdminBookingCalendar.vue'
 import AuthControl from '../components/AuthControl.vue'
 import PageNotice from '../components/PageNotice.vue'
 import { authState } from '../services/auth'
@@ -53,9 +65,9 @@ import { getBookingMonthRange, getBookingIncomeAmount, summarizeBookingIncome } 
 
 export default {
   name: 'AdminOrderHistory',
-  components: { AuthControl, PageNotice },
+  components: { AdminBookingCalendar, AuthControl, PageNotice },
   data () {
-    return { authState, firebaseConfigured, selectedMonth: getTaipeiDateString().slice(0, 7), statusFilter: 'all', bookings: [], loading: false, error: '', requestId: 0 }
+    return { authState, firebaseConfigured, selectedMonth: getTaipeiDateString().slice(0, 7), statusFilter: 'confirmed', bookings: [], loading: false, error: '', requestId: 0 }
   },
   computed: {
     validMonth () {
@@ -67,7 +79,11 @@ export default {
       return `${year} 年 ${month} 月`
     },
     summary () { return summarizeBookingIncome(this.bookings) },
-    filteredBookings () { return this.statusFilter === 'all' ? this.bookings : this.bookings.filter(booking => booking.status === this.statusFilter) }
+    filteredBookings () {
+      if (this.statusFilter === 'all') return this.bookings
+      return this.bookings.filter(booking => booking.status === this.statusFilter ||
+        (this.statusFilter === 'confirmed' && booking.status === 'completed'))
+    }
   },
   watch: {
     'authState.isAdmin': { immediate: true, handler () { this.loadBookings() } },

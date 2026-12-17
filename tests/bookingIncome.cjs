@@ -77,7 +77,20 @@ async function checkQueryAndPage () {
 
   const requests = []
   const authState = Vue.observable({ loading: false, user: { uid: 'admin' }, isAdmin: false })
+  const calendar = load('src/components/AdminBookingCalendar.vue', {
+    '../services/bookings': { getTaipeiDateString: () => '2031-01-05' },
+    '../utils/bookingClosures': { formatMinute: String },
+    '../utils/bookingIncome': income
+  }, true).default
+  const bookings = sample.map((item, id) => ({ ...item, id, date: new Date(2031, 0, 5), startHour: 18 - id }))
+  for (const history of [true, false]) {
+    const view = new (Vue.extend(calendar))({ propsData: { history, bookings, month: '2031-01' } })
+    const day = view.cells.find(cell => cell.day === 5)
+    assert.deepEqual(plain(day.events.map(event => event.booking.id)), history ? [5, 4, 3, 2, 1, 0] : [5, 4, 3])
+    view.$destroy()
+  }
   const page = load('src/views/AdminOrderHistory.vue', {
+    '../components/AdminBookingCalendar.vue': calendar,
     '../components/AuthControl.vue': {}, '../components/PageNotice.vue': {},
     '../services/auth': { authState }, '../services/firebase': { firebaseConfigured: true },
     '../services/bookings': {
@@ -100,8 +113,14 @@ async function checkQueryAndPage () {
   requests[1].resolve(sample)
   await new Promise(setImmediate)
   assert.equal(instance.bookings.length, sample.length)
-  instance.statusFilter = 'completed'
-  assert.equal(instance.filteredBookings.length, 3)
+  assert.equal(instance.filteredBookings.length, 5, 'confirmed and completed share the default group')
+  instance.statusFilter = 'pending'
+  assert.equal(instance.filteredBookings.length, 1)
+  instance.statusFilter = 'cancelled'
+  assert.equal(instance.filteredBookings[0].status, 'cancelled')
+  instance.statusFilter = 'all'
+  assert.equal(instance.filteredBookings.length, sample.length)
+  assert.equal(instance.summary.completedIncome + instance.summary.projectedIncome, 3500)
   assert.equal(instance.summary.projectedIncome, 1400, 'filter does not change month totals')
   instance.selectedMonth = ''
   await Vue.nextTick()

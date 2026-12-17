@@ -55,31 +55,17 @@
 
         <section v-if="activeTab === 'confirmed-bookings'" class="admin-section">
           <div class="section-title"><div><p class="eyebrow">CONFIRMED BOOKINGS</p><h2>已確認預約</h2></div><button type="button" class="refresh-button" @click="refreshBookings">重新整理</button></div>
-          <div class="confirmed-calendar">
-            <div class="confirmed-calendar-toolbar"><button type="button" aria-label="上個月" @click="changeConfirmedCalendarMonth(-1)">‹</button><strong>{{ confirmedCalendarLabel }}</strong><button type="button" aria-label="下個月" @click="changeConfirmedCalendarMonth(1)">›</button></div>
-            <div class="confirmed-calendar-weekdays"><span v-for="weekday in weekdays" :key="weekday">{{ weekday }}</span></div>
-            <div class="confirmed-calendar-grid">
-              <div v-for="cell in confirmedCalendarCells" :key="cell.key" class="confirmed-calendar-cell" :class="{ 'confirmed-calendar-cell--empty': !cell.date }">
-                <template v-if="cell.date">
-                  <strong>{{ cell.day }}</strong>
-                  <div v-if="cell.blockedDate" class="confirmed-calendar-event confirmed-calendar-closure"><b>店休</b><span v-if="cell.blockedDate.note">{{ cell.blockedDate.note }}</span></div>
-                  <div v-for="event in cell.events" :key="event.key" class="confirmed-calendar-event" :class="{ 'confirmed-calendar-closure': event.type === 'closure' }">
-                    <template v-if="event.type === 'closure'"><b>暫休</b><span>{{ rangesLabel([event.range]) }}</span></template>
-                    <template v-else><b>{{ formatHour(event.booking.startHour) }}</b><span>{{ event.booking.customerName || event.booking.customerEmail }}</span><small>{{ event.booking.serviceName }}</small></template>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </div>
+          <AdminBookingCalendar :month="confirmedCalendarMonth" :bookings="activeBookings" :blocked-dates="blockedDates" :booking-closures="bookingClosures" @change="changeConfirmedCalendarMonth" />
           <h3 class="subsection-heading">預約列表</h3>
-          <div v-if="confirmedBookings.length === 0" class="empty-admin">目前沒有已確認預約。</div>
+          <div v-if="activeBookings.length === 0" class="empty-admin">目前沒有待確認或已確認的預約。</div>
           <div v-else class="admin-list">
-            <article v-for="booking in confirmedBookings" :key="booking.id" class="admin-booking">
+            <article v-for="booking in activeBookings" :key="booking.id" class="admin-booking">
               <div class="admin-booking-main"><div><strong>{{ formatDate(booking.date) }}・{{ formatHour(booking.startHour) }}</strong><span>姓名：{{ booking.customerName || '未提供' }}</span><span>電話：{{ booking.customerPhone || '舊訂單未留存' }}</span><span>信箱：{{ booking.customerEmail || '未提供' }}</span><span>訂單編號：{{ booking.id }}</span></div><div><h3>{{ booking.serviceName }} <small v-if="bookingDesignLabel(booking)">{{ bookingDesignLabel(booking) }}</small></h3><span><small v-if="booking.selectedAddOns && booking.selectedAddOns.length">加購：{{ getBookingAddOnSummary(booking) }}</small><span>{{ bookingWorkDuration(booking) }}</span></span></div><div class="admin-booking-amount"><strong :class="{ 'amount-unpriced': incomeAmount(booking) === null }">{{ incomeAmount(booking) === null ? '待填金額' : money(incomeAmount(booking)) }}</strong><span :class="`status status--${booking.status}`">{{ statusLabel(booking.status) }}</span></div></div>
               <div class="admin-booking-actions confirmed-booking-actions">
-                <button type="button" :disabled="savingBookingName || savingBookingPrice" @click="startEditingBookingName(booking)">編輯姓名</button>
+                <button v-if="booking.status === 'confirmed'" type="button" :disabled="savingBookingName || savingBookingPrice" @click="startEditingBookingName(booking)">編輯姓名</button>
                 <button type="button" :disabled="savingBookingName || savingBookingPrice" @click="startEditingBookingPrice(booking)">編輯金額</button>
-                <button type="button" :disabled="savingBookingName || savingBookingPrice" @click="changeBookingStatus(booking, 'completed')">標記完成</button>
+                <button v-if="booking.status === 'pending'" type="button" :disabled="savingBookingName || savingBookingPrice" @click="changeBookingStatus(booking, 'confirmed')">確認預約</button>
+                <button v-else type="button" :disabled="savingBookingName || savingBookingPrice" @click="changeBookingStatus(booking, 'completed')">標記完成</button>
                 <button type="button" class="danger-action" :disabled="savingBookingName || savingBookingPrice" @click="changeBookingStatus(booking, 'cancelled')">管理員取消</button>
               </div>
               <form v-if="editingBookingNameId === booking.id" class="booking-price-editor" @submit.prevent="saveBookingName(booking)">
@@ -244,6 +230,7 @@
 </template>
 
 <script>
+import AdminBookingCalendar from '../components/AdminBookingCalendar.vue'
 import AuthControl from '../components/AuthControl.vue'
 import PageNotice from '../components/PageNotice.vue'
 import { authState } from '../services/auth'
@@ -273,7 +260,7 @@ import {
 
 export default {
   name: 'AdminDashboard',
-  components: { AuthControl, PageNotice },
+  components: { AdminBookingCalendar, AuthControl, PageNotice },
   data () {
     return {
       authState,
@@ -361,9 +348,9 @@ export default {
         .filter(booking => booking.status === 'pending')
         .sort((a, b) => this.timestampMillis(b.createdAt) - this.timestampMillis(a.createdAt))
     },
-    confirmedBookings () {
+    activeBookings () {
       return this.bookings
-        .filter(booking => booking.status === 'confirmed')
+        .filter(booking => ['pending', 'confirmed'].includes(booking.status))
         .sort((a, b) => {
           const now = Date.now()
           const aTime = this.timestampMillis(a.startAt || a.date)
@@ -373,42 +360,6 @@ export default {
           if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1
           return aUpcoming ? aTime - bTime : bTime - aTime
         })
-    },
-    confirmedCalendarLabel () {
-      const [year, month] = this.confirmedCalendarMonth.split('-').map(Number)
-      return new Intl.DateTimeFormat('zh-TW', { timeZone: 'UTC', year: 'numeric', month: 'long' })
-        .format(new Date(Date.UTC(year, month - 1, 1)))
-    },
-    confirmedCalendarCells () {
-      const [year, month] = this.confirmedCalendarMonth.split('-').map(Number)
-      const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
-      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-      const bookingsByDate = {}
-      this.confirmedBookings.forEach((booking) => {
-        const date = getTaipeiDateString(this.timestampDate(booking.date))
-        if (date.slice(0, 7) === this.confirmedCalendarMonth) {
-          if (!bookingsByDate[date]) bookingsByDate[date] = []
-          bookingsByDate[date].push(booking)
-        }
-      })
-      const cells = Array.from({ length: firstWeekday }, (_, index) => ({ key: `empty-${index}`, date: '' }))
-      for (let day = 1; day <= daysInMonth; day += 1) {
-        const date = `${this.confirmedCalendarMonth}-${String(day).padStart(2, '0')}`
-        const blockedDate = this.blockedDates.find(item => item.date === date && item.active)
-        const closure = this.bookingClosures.find(item => item.date === date)
-        const events = (bookingsByDate[date] || []).map(booking => ({
-          key: `booking-${booking.id}`, type: 'booking', startMinute: Number(booking.startHour) * 60, booking
-        }))
-        if (!blockedDate && closure) {
-          closure.ranges.forEach((range, index) => events.push({
-            key: `closure-${index}`, type: 'closure', startMinute: range.startMinute, range
-          }))
-        }
-        events.sort((a, b) => a.startMinute - b.startMinute || a.key.localeCompare(b.key))
-        cells.push({ key: date, date, day, blockedDate, events })
-      }
-      while (cells.length % 7 !== 0) cells.push({ key: `empty-${cells.length}`, date: '' })
-      return cells
     },
     holidayCalendarLabel () {
       const [year, month] = this.holidayCalendarMonth.split('-').map(Number)
@@ -923,12 +874,12 @@ export default {
 .holiday-calendar-toolbar{display:grid;grid-template-columns:38px 1fr 38px;align-items:center;gap:10px;max-width:440px}.holiday-calendar-toolbar strong{text-align:center;font:16px var(--serif);font-weight:400}.holiday-calendar-toolbar button{height:36px;border:1px solid var(--line);background:#fffdfa;color:var(--ink);font:20px var(--sans);cursor:pointer}.holiday-calendar-weekdays,.holiday-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:440px}.holiday-calendar-weekdays{text-align:center;color:var(--muted);font-size:12.666px}.holiday-calendar-weekdays span{padding:7px 0}.holiday-calendar-grid>span{display:grid;place-items:center;min-height:40px}.holiday-calendar-grid button{width:38px;height:38px;border:1px solid var(--line);border-radius:50%;background:#fffdfa;color:var(--ink);font:14.666px var(--sans);cursor:pointer}.holiday-calendar-grid button.existing{border-color:#c77b72;color:#a55e56}.holiday-calendar-grid button.selected{border-color:#a55e56;background:#a55e56;color:white}.holiday-calendar-empty{visibility:hidden}.open-month-list{display:grid;gap:6px}.open-month-row{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;background:var(--cream);font-size:13.666px}.open-month-row button{padding:5px 9px;border:1px solid var(--line);background:#fffdfa;color:#935c52;font:12.666px var(--sans);cursor:pointer}
 .addon-editor{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line)}.addon-editor legend{padding:0 6px;color:var(--ink);font:15.333px var(--serif)}.addon-editor-row{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,130px)) auto;align-items:end;gap:10px}.addon-remove{min-height:38px;padding:8px 10px;border:1px solid var(--line);background:#fffdfa;color:#935c52;font:12.666px var(--sans);cursor:pointer}.addon-add{margin-top:2px}.text-link{display:inline-block;margin-top:28px;font-size:14.666px}.text-link span{margin-left:8px}
 @media(max-width:700px){.admin-page{padding-top:28px}.admin-booking-main{grid-template-columns:1fr auto;gap:10px}.admin-booking-main>div:nth-child(2){grid-column:1/2}.admin-booking-main>.status{grid-column:2;grid-row:1}.admin-booking-actions{justify-content:flex-start}.form-row{grid-template-columns:1fr 1fr}.catalog-row{align-items:flex-start}.row-actions{flex-direction:column}.admin-toolbar{align-items:flex-start;gap:12px}.admin-toolbar .auth-control{font-size:12.666px}}
-.admin-booking-meta{margin-top:8px;color:var(--muted);font-size:12.666px}.confirmed-calendar{margin:8px 0 30px;padding:16px;border:1px solid var(--line);background:#fffdfa}.confirmed-calendar-toolbar{display:grid;grid-template-columns:38px 1fr 38px;align-items:center;gap:10px;margin-bottom:12px}.confirmed-calendar-toolbar strong{text-align:center;font:16px var(--serif);font-weight:400}.confirmed-calendar-toolbar button{height:36px;border:1px solid var(--line);background:#fff;color:var(--ink);font:20px var(--sans);cursor:pointer}.confirmed-calendar-weekdays,.confirmed-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.confirmed-calendar-weekdays{text-align:center;color:var(--muted);font-size:12.666px}.confirmed-calendar-weekdays span{padding:6px 0}.confirmed-calendar-cell{min-width:0;min-height:94px;padding:5px;border:1px solid var(--line);background:#fff}.confirmed-calendar-cell>strong{display:block;margin-bottom:5px;font-size:12.666px;font-weight:500}.confirmed-calendar-cell--empty{visibility:hidden}.confirmed-calendar-event{display:grid;gap:2px;margin:3px 0;padding:4px;border-left:2px solid #8b6c5c;background:#f5eee9;color:#53463f;font-size:11.666px;overflow-wrap:anywhere}.confirmed-calendar-event b{font-size:11.666px}.confirmed-calendar-event small{color:var(--muted);font-size:10.666px}@media(max-width:600px){.confirmed-calendar{padding:8px}.confirmed-calendar-grid,.confirmed-calendar-weekdays{gap:2px}.confirmed-calendar-cell{min-height:65px;padding:3px}.confirmed-calendar-event{padding:2px;font-size:10.666px}.confirmed-calendar-event small{display:none}}
+.admin-booking-meta{margin-top:8px;color:var(--muted);font-size:12.666px}
 @media(max-width:600px){.addon-editor-row{grid-template-columns:1fr 1fr}.addon-remove{width:max-content}}
 .booking-price-editor{display:flex;align-items:flex-end;gap:8px;margin-top:10px;padding:12px;background:var(--cream)}.booking-price-editor label{display:grid;gap:6px;color:var(--muted);font-size:12.666px}.booking-price-editor input{width:160px;min-height:36px;padding:8px 10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:14px var(--sans)}.booking-price-editor button{min-height:36px;padding:7px 10px;border:1px solid var(--line);background:#fffdfa;color:var(--ink);font:12.666px var(--sans);cursor:pointer}.booking-price-editor button:disabled{opacity:.5;cursor:wait}@media(max-width:600px){.booking-price-editor{flex-wrap:wrap}.booking-price-editor input{width:100%}}
 .service-editor{scroll-margin-top:24px}
 .admin-booking-main>.admin-booking-amount{justify-items:end;text-align:right;gap:7px}.admin-booking-amount .amount-unpriced{color:#a46e4b}.admin-booking-amount .status{display:inline-block}
 @media(max-width:700px){.admin-booking-main>.admin-booking-amount{grid-column:2;grid-row:1}}
-.confirmed-calendar-event.confirmed-calendar-closure{background:#fff9e9}
+
 @media(max-width:700px){.confirmed-booking-actions button{font-size:12px;white-space:nowrap}}
 </style>
