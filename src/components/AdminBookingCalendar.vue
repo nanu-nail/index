@@ -6,7 +6,7 @@
       <span class="confirmed">已確認（待完成）</span>
       <span class="pending">待確認</span>
     </div>
-    <div :class="{ 'history-calendar': history }">
+    <div>
       <div class="confirmed-calendar-weekdays"><span v-for="weekday in '日一二三四五六'" :key="weekday">{{ weekday }}</span></div>
       <div class="confirmed-calendar-grid">
         <div v-for="cell in cells" :key="cell.key" class="confirmed-calendar-cell" :class="{ 'confirmed-calendar-cell--empty': !cell.date }">
@@ -17,9 +17,9 @@
               <template v-if="event.type === 'closure'"><b>暫休</b><span>{{ formatMinute(event.range.startMinute) }}–{{ formatMinute(event.range.endMinute) }}</span></template>
               <template v-else>
                 <b>{{ formatMinute(event.startMinute) }}</b>
-                <span>{{ event.booking.customerName || event.booking.customerEmail || '未提供姓名' }}</span>
-                <small>{{ event.booking.serviceName || '未留存服務名稱' }}</small>
-                <span v-if="history" class="amount"><template v-if="event.amount !== null"><span class="currency">NT$ </span>{{ event.amount.toLocaleString('zh-TW') }}</template><template v-else>待填金額</template></span>
+                <span>{{ event.booking.customerName || (!history && event.booking.customerEmail) || '未提供姓名' }}</span>
+                <small v-if="!history">{{ event.booking.serviceName || '未留存服務名稱' }}</small>
+                <span v-if="history" class="amount">${{ event.amount === null ? '待填' : event.amount }}</span>
               </template>
             </div>
           </template>
@@ -106,7 +106,7 @@ export default {
 
 .legend{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:12px}
 .legend span{padding:4px 8px;border-left:3px solid var(--accent)}
-.confirmed-calendar-event{border-left-color:var(--accent,#8b6c5c)}
+.confirmed-calendar-event{border-left-color:var(--accent,#8b6c5c);text-align:left}
 .completed{background:#eee9f3;color:#635274;--accent:#9983ad}
 .confirmed{background:#e8f1e8;color:#415f46;--accent:#789579}
 .pending{background:#fae8de;color:#874b35;--accent:#cf8768}
@@ -117,10 +117,9 @@ export default {
   .confirmed-calendar-grid,.confirmed-calendar-weekdays{gap:2px}
   .confirmed-calendar-cell{min-height:65px;padding:3px 1px}
   .confirmed-calendar-cell>strong{margin-left:2px}
-  .confirmed-calendar-event{padding:3px 1px;font-size:11px;text-align:center}
+  .confirmed-calendar-event{padding:3px 1px;font-size:11px}
   .confirmed-calendar-event b{font:600 11px/1.3 Arial,sans-serif}
-  .confirmed-calendar-event small,.currency{display:none}
-  .history-calendar .confirmed-calendar-event small{display:block}
+  .confirmed-calendar-event small{display:none}
   .amount{font:11px/1.3 Arial,sans-serif}
 }
 </style>
