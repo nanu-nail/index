@@ -45,7 +45,7 @@ service cloud.firestore {
     function outsideClosures(data) {
       let path = closurePath(data.date);
       let ranges = exists(path) ? get(path).data.ranges : [];
-      let start = data.startHour * 60;
+      let start = minuteOfDay(data.startHour);
       let end = start + data.durationMinutes;
       return outsideClosureRange(ranges, 0, start, end)
         && outsideClosureRange(ranges, 1, start, end)
@@ -77,12 +77,12 @@ service cloud.firestore {
         && localMidnight.hours() == 0
         && localMidnight.minutes() == 0
         && localMidnight.seconds() == 0
-        && data.startAt == data.date + duration.value(data.startHour, 'h')
+        && data.startAt == data.date + duration.value(minuteOfDay(data.startHour), 'm')
         && data.startAt > request.time
         && data.endAt == data.startAt + duration.value(data.durationMinutes, 'm')
         && data.startHour >= settings.openHour
         && data.startHour < settings.closeHour
-        && data.startHour * 60 + data.durationMinutes <= settings.closeHour * 60
+        && minuteOfDay(data.startHour) + data.durationMinutes <= settings.closeHour * 60
         && outsideClosures(data)
         && (!settings.keys().hasAny(['openMonths']) || settings.openMonths.hasAny([localMidnight.year() * 100 + localMidnight.month()]))
         && (!exists(blockedDatePath(data.date)) || get(blockedDatePath(data.date)).data.active != true);
@@ -124,7 +124,8 @@ service cloud.firestore {
         ])
         && data.staffId == 'primary'
         && data.date is timestamp
-        && data.startHour is int
+        && data.startHour is number
+        && data.startHour == minuteOfDay(data.startHour) / 60.0
         && data.startHour >= 0 && data.startHour < 24
         && data.serviceId is string
         && data.serviceName is string
@@ -166,28 +167,31 @@ service cloud.firestore {
         && (!data.keys().hasAny(['endMinutesByStart']) || data.endMinutesByStart is map)
         && data.lastAction in ['book', 'cancel']
         && data.lastBookingId is string
-        && data.lastStartHour is int
+        && data.lastStartHour is number
         && data.lastUserId is string
         && data.updatedAt is timestamp;
     }
 
-    function noExistingNearbyStart(hour) {
-      return !resource.data.startHours.hasAny([
-        hour - 3, hour - 2, hour - 1, hour + 1, hour + 2, hour + 3
-      ]);
+    function minuteOfDay(hour) {
+      return int(hour * 60 + 0.5);
+    }
+
+    function endKey(hour) {
+      return hour == int(hour) ? string(int(hour)) : 'm' + string(minuteOfDay(hour));
     }
 
     function validBookingEnd(data, previousEnds) {
-      let key = string(data.lastStartHour);
+      let key = endKey(data.lastStartHour);
       let booking = getAfter(bookingPath(data.lastBookingId)).data;
       return data.endMinutesByStart is map
-        && data.endMinutesByStart[key] == data.lastStartHour * 60 + booking.durationMinutes
+        && data.endMinutesByStart[key] == minuteOfDay(data.lastStartHour) + booking.durationMinutes
         && data.endMinutesByStart.diff(previousEnds).affectedKeys().hasOnly([key]);
     }
 
     function outsideExistingBooking(hours, index, start, end, ends) {
       let hour = hours[index];
-      return end <= hour * 60 || start >= ends.get(string(hour), (hour + 4) * 60);
+      let existingStart = minuteOfDay(hour);
+      return end <= existingStart || start >= ends.get(endKey(hour), existingStart + 240);
     }
 
     function outsideBookingGroup(hours, offset, start, end, ends) {
@@ -201,7 +205,7 @@ service cloud.firestore {
     }
 
     function noBookingOverlap(data) {
-      let start = data.lastStartHour * 60;
+      let start = minuteOfDay(data.lastStartHour);
       let end = start + getAfter(bookingPath(data.lastBookingId)).data.durationMinutes;
       let ends = resource.data.get('endMinutesByStart', {});
       let hours = resource.data.startHours;
@@ -248,7 +252,6 @@ service cloud.firestore {
         && request.resource.data.startHours.size() <= dailyBookingCapacity(data.date)
         && request.resource.data.startHours.hasAll(resource.data.startHours)
         && !resource.data.startHours.hasAny([hour])
-        && noExistingNearbyStart(hour)
         && validBookingEnd(data, resource.data.get('endMinutesByStart', {}))
         && noBookingOverlap(data)
         && pairedScheduleBooking(data.lastBookingId, data.staffId, data.date, hour, request.auth.uid, 'book')

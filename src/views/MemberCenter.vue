@@ -44,6 +44,7 @@
 </template>
 
 <script>
+import { formatBookingHour } from '../utils/bookingClosures'
 import AuthControl from '../components/AuthControl.vue'
 import PageNotice from '../components/PageNotice.vue'
 import { authState } from '../services/auth'
@@ -96,9 +97,7 @@ export default {
         this.loadingBookings = false
       }
     },
-    formatHour (hour) {
-      return `${String(hour).padStart(2, '0')}:00`
-    },
+    formatHour: formatBookingHour,
     formatDate (date) {
       const value = date && typeof date.toDate === 'function' ? date.toDate() : date
       return new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(value)

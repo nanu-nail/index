@@ -18,7 +18,7 @@ function call(method, path, body) {
 function value(input) {
   if (input instanceof Date) return { timestampValue: input.toISOString() }
   if (Array.isArray(input)) return { arrayValue: { values: input.map(value) } }
-  if (typeof input === 'number') return { integerValue: String(input) }
+  if (typeof input === 'number') return Number.isInteger(input) ? { integerValue: String(input) } : { doubleValue: input }
   if (typeof input === 'boolean') return { booleanValue: input }
   if (typeof input === 'string') return { stringValue: input }
   return { mapValue: { fields: Object.fromEntries(Object.entries(input).map(([key, item]) => [key, value(item)])) } }
@@ -33,14 +33,15 @@ function load(file, mocks) {
 ;(async () => {
   await call('PUT', `/emulator/v1/projects/${projectId}:securityRules`, { rules: { files: [{ name: 'firestore.rules', content: fs.readFileSync('firestore.rules', 'utf8') }] } })
   await call('DELETE', `/emulator/v1/projects/${projectId}/databases/(default)/documents`)
-  const date = '2026-12-01'
-  const settings = { openHour: 10, closeHour: 23, openMonths: [202612] }
+  const date = '2035-12-01'
+  const settings = { openHour: 10, closeHour: 23, openMonths: [203512] }
   const addon = { id: 'removal', name: '本店卸甲', price: 150, durationMinutes: 30, maxQuantity: 1 }
-  const day = 'scheduleDays/primary/years/2026/months/12/days/1'
+  const day = 'scheduleDays/primary/years/2035/months/12/days/1'
+  const capacityPath = 'bookingCapacityOverrides/' + new Date(date + 'T00:00:00+08:00').getTime()
   const docs = {
     'businessSettings/booking': settings,
     'services/test': { active: true, name: '自由發揮', price: 1500, durationMinutes: 210, addOns: [addon] },
-    'bookingCapacityOverrides/1796054400000': { date, capacity: 3 },
+    [capacityPath]: { date, capacity: 3 },
     [day]: { staffId: 'primary', date: new Date(`${date}T00:00:00+08:00`), startHours: [14], lastAction: 'book', lastBookingId: 'earlier', lastStartHour: 14, lastUserId: 'earlier-user', updatedAt: new Date() }
   }
   for (const [path, data] of Object.entries(docs)) await call('PATCH', `/v1/projects/${projectId}/databases/(default)/documents/${path}`, { fields: value(data).mapValue.fields })
@@ -68,7 +69,26 @@ function load(file, mocks) {
   await checkRuleWrite('earlier booking ending at 20:00 rejects overlap', { ...docs[day], endMinutesByStart: { 14: 1200 } }, 240, false)
   await checkRuleWrite('one minute beyond closing is rejected', docs[day], 241, false)
   await checkRuleWrite('full daily capacity is rejected', { ...docs[day], startHours: [6, 10, 14] }, 240, false)
-  await checkRuleWrite('less than four hours between starts is rejected', { ...docs[day], startHours: [16], endMinutesByStart: { 16: 1020 } }, 240, false)
+  await checkRuleWrite('shorter start gap with no overlap is allowed', { ...docs[day], startHours: [16], endMinutesByStart: { 16: 1020 } }, 240, true)
+  await checkRuleWrite('fractional start overlapping by one minute', { ...docs[day], startHours: [17.5], endMinutesByStart: { m1050: 1141 } }, 240, false)
+  await checkRuleWrite('fractional start finishing at 19:00', { ...docs[day], startHours: [17.5], endMinutesByStart: { m1050: 1140 } }, 240, true)
+  const earlier = { ...docs[day], startHours: [10], endMinutesByStart: { 10: 770 } }
+  await call('PATCH', `/v1/projects/${projectId}/databases/(default)/documents/${day}`, { fields: value(earlier).mapValue.fields })
+  const next = await bookings.createBooking({ user: { uid: 'test-user' }, service: { id: 'test' }, date, startHour: 770 / 60, designCategory: '自由發揮', designWork: null, settings })
+  const saved = (await firestore.getDoc(firestore.doc(db, 'bookings', next))).data()
+  assert.equal(saved.startAt.toMillis(), earlier.date.getTime() + 770 * 60000)
+  assert.equal(saved.endAt.toMillis(), earlier.date.getTime() + 980 * 60000)
+  const fullDay = { ...docs[day], startHours: [10, 17, 21], endMinutesByStart: { 10: 810, 17: 1260, 21: 1350 } }
+  for (const [path, data] of [[capacityPath, { date, capacity: 4 }], [day, fullDay]]) {
+    await call('PATCH', `/v1/projects/${projectId}/databases/(default)/documents/${path}`, { fields: value(data).mapValue.fields })
+  }
+  const fourth = { user: { uid: 'test-user' }, service: { id: 'test' }, date, startHour: 13.5, designCategory: '自由發揮', settings }
+  await bookings.createBooking(fourth)
+  const schedule = (await firestore.getDoc(firestore.doc(db, day))).data()
+  assert.deepEqual(schedule.startHours, [10, 13.5, 17, 21])
+  assert.equal(schedule.endMinutesByStart.m810, 1020)
+  await assert.rejects(bookings.createBooking({ ...fourth, startHour: 20 }), /預約名額已滿/)
+  console.log('PASS: 13:30 to 17:00 fills the fourth place between existing bookings')
   const adminDb = firestore.getFirestore(initializeApp({ projectId, apiKey: 'test', appId: 'test' }, 'admin-tests'))
   firestore.connectFirestoreEmulator(adminDb, '127.0.0.1', emulatorPort, { mockUserToken: { sub: 'admin-user', admin: true } })
   const editPath = 'bookings/admin-edit-test'

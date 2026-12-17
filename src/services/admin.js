@@ -83,7 +83,6 @@ export async function saveBookingSettings (settings) {
     ...DEFAULT_BOOKING_SETTINGS,
     openHour,
     closeHour,
-    minStartGapHours: DEFAULT_BOOKING_SETTINGS.minStartGapHours,
     timeZone: DEFAULT_BOOKING_SETTINGS.timeZone,
     updatedAt: serverTimestamp()
   }

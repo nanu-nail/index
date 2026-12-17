@@ -18,12 +18,11 @@ import { getBookingMonthRange } from '../utils/bookingIncome'
 export const DEFAULT_STAFF_ID = 'primary'
 export const OPEN_HOUR = 10
 export const CLOSE_HOUR = 19
-export const MIN_START_GAP_HOURS = 4
+const LEGACY_DURATION_MINUTES = 240
 export const DEFAULT_DAILY_BOOKING_CAPACITY = 2
 export const DEFAULT_BOOKING_SETTINGS = Object.freeze({
   openHour: OPEN_HOUR,
   closeHour: CLOSE_HOUR,
-  minStartGapHours: MIN_START_GAP_HOURS,
   timeZone: 'Asia/Taipei'
 })
 
@@ -42,11 +41,22 @@ export function getHourlyStartOptions (openHour = OPEN_HOUR, closeHour = CLOSE_H
   return Array.from({ length: Math.max(0, closeHour - openHour) }, (_, index) => openHour + index)
 }
 
-export function hasBookingTimeConflict (hour, duration, existingHours, endMinutesByStart = {}, minGap = MIN_START_GAP_HOURS) {
+// Keep existing whole-hour keys. Fractional hours use integer minutes to avoid float keys.
+function endKey (hour) {
+  return Number.isInteger(hour) ? String(hour) : 'm' + Math.round(hour * 60)
+}
+
+function occupiedRange (value, ends) {
+  const hour = typeof value === 'number' ? value : value.startHour
+  const start = Math.round(hour * 60)
+  return { start, end: Number(ends[endKey(hour)]) || start + LEGACY_DURATION_MINUTES }
+}
+
+export function hasBookingTimeConflict (hour, duration, existingHours, endMinutesByStart = {}) {
+  const start = Math.round(hour * 60)
   return existingHours.some(value => {
-    const existingHour = typeof value === 'number' ? value : value.startHour
-    const existingEnd = Number(endMinutesByStart[existingHour]) || (existingHour + MIN_START_GAP_HOURS) * 60
-    return Math.abs(existingHour - hour) < minGap || (hour * 60 < existingEnd && hour * 60 + duration > existingHour * 60)
+    const range = occupiedRange(value, endMinutesByStart)
+    return start < range.end && start + duration > range.start
   })
 }
 
@@ -56,13 +66,15 @@ export function getAvailableStartHours (date, service, existingHours = [], setti
   if (!Number.isSafeInteger(duration) || duration < 1) return []
   const openingHour = Number(settings.openHour)
   const closingHour = Number(settings.closeHour)
-  const minGap = Number(settings.minStartGapHours) || MIN_START_GAP_HOURS
-  const closingTime = new Date(`${date}T${String(closingHour).padStart(2, '0')}:00:00+08:00`)
-  return getHourlyStartOptions(openingHour, closingHour).filter((hour) => {
-    const start = new Date(`${date}T${String(hour).padStart(2, '0')}:00:00+08:00`)
-    const end = new Date(start.getTime() + duration * 60000)
-    const gapConflict = hasBookingTimeConflict(hour, duration, existingHours, endMinutesByStart, minGap)
-    return start > now && end <= closingTime && !gapConflict && !overlapsClosure(hour * 60, hour * 60 + duration, closures)
+  const midnight = new Date(date + 'T00:00:00+08:00').getTime()
+  const starts = new Set(getHourlyStartOptions(openingHour, closingHour))
+  for (const value of existingHours) starts.add(occupiedRange(value, endMinutesByStart).end / 60)
+  return [...starts].sort((a, b) => a - b).filter(hour => {
+    const start = Math.round(hour * 60)
+    return hour >= openingHour && midnight + start * 60000 > now &&
+      start + duration <= closingHour * 60 &&
+      !hasBookingTimeConflict(hour, duration, existingHours, endMinutesByStart) &&
+      !overlapsClosure(start, start + duration, closures)
   })
 }
 
@@ -183,12 +195,13 @@ export async function createBooking ({ user, service, date, startHour, designCat
     throw new Error('登入完成但無法取得會員 ID，請重新登入後再送出預約。')
   }
   const userId = bookingUser.uid
-  if (!service || !Number.isInteger(startHour) || !getHourlyStartOptions(settings.openHour, settings.closeHour).includes(startHour)) {
+  const startMinute = Math.round(startHour * 60)
+  if (!service || !Number.isFinite(startHour) || startMinute / 60 !== startHour || startHour < settings.openHour || startHour >= settings.closeHour) {
     throw new Error('預約資料不完整，請重新選擇服務、日期與時段。')
   }
 
   const dateStart = new Date(`${date}T00:00:00+08:00`)
-  const startAt = new Date(`${date}T${String(startHour).padStart(2, '0')}:00:00+08:00`)
+  const startAt = new Date(dateStart.getTime() + startMinute * 60000)
   if (!Number.isFinite(startAt.getTime()) || startAt <= new Date()) {
     throw new Error('所選時間已過，請重新選擇。')
   }
@@ -223,9 +236,6 @@ export async function createBooking ({ user, service, date, startHour, designCat
     if (currentHours.length >= dailyCapacity) {
       throw new Error('這一天的預約名額已滿，請重新選擇日期。')
     }
-    if (currentHours.some(hour => Math.abs(hour - startHour) < MIN_START_GAP_HOURS)) {
-      throw new Error('這個時段剛被預約走，請重新載入時段並選擇其他時間。')
-    }
 
     const current = currentService.data()
     const configuredAddOns = Array.isArray(current.addOns) ? current.addOns : []
@@ -257,12 +267,12 @@ export async function createBooking ({ user, service, date, startHour, designCat
     if (Array.isArray(currentSettings.openMonths) && !currentSettings.openMonths.includes(bookingMonth)) {
       throw new Error('此月份尚未開放預約，請選擇已開放的月份。')
     }
-    if (!getHourlyStartOptions(currentSettings.openHour, currentSettings.closeHour).includes(startHour)) {
+    if (startHour < currentSettings.openHour || startHour >= currentSettings.closeHour) {
       throw new Error('營業時段已更新，請重新選擇可預約時間。')
     }
     const serviceDurationMinutes = Number(current.durationMinutes)
     const currentDuration = serviceDurationMinutes + addOnDurationMinutes
-    if (overlapsClosure(startHour * 60, startHour * 60 + currentDuration, closureSnapshot.exists() ? closureSnapshot.data().ranges : [])) {
+    if (overlapsClosure(startMinute, startMinute + currentDuration, closureSnapshot.exists() ? closureSnapshot.data().ranges : [])) {
       throw new Error('所選服務時間與店家關閉時段重疊，請重新選擇。')
     }
     const currentCloseAt = new Date(`${date}T${String(currentSettings.closeHour).padStart(2, '0')}:00:00+08:00`)
@@ -281,7 +291,7 @@ export async function createBooking ({ user, service, date, startHour, designCat
       staffId: DEFAULT_STAFF_ID,
       date: dateStart,
       startHours: nextHours,
-      endMinutesByStart: { ...endMinutesByStart, [startHour]: startHour * 60 + currentDuration },
+      endMinutesByStart: { ...endMinutesByStart, [endKey(startHour)]: startMinute + currentDuration },
       lastAction: 'book',
       lastBookingId: bookingRef.id,
       lastStartHour: startHour,
@@ -384,7 +394,7 @@ export async function setBookingStatus (booking, status) {
     if (status === 'cancelled') {
       const currentHours = scheduleDay.data().startHours || []
       const endMinutesByStart = { ...(scheduleDay.data().endMinutesByStart || {}) }
-      delete endMinutesByStart[data.startHour]
+      delete endMinutesByStart[endKey(data.startHour)]
       transaction.update(dayRef, {
         startHours: currentHours.filter(hour => hour !== data.startHour),
         endMinutesByStart,

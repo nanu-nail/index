@@ -91,6 +91,7 @@ async function checkQueryAndPage () {
   }
   const page = load('src/views/AdminOrderHistory.vue', {
     '../components/AdminBookingCalendar.vue': calendar,
+    '../utils/bookingClosures': load('src/utils/bookingClosures.js'),
     '../components/AuthControl.vue': {}, '../components/PageNotice.vue': {},
     '../services/auth': { authState }, '../services/firebase': { firebaseConfigured: true },
     '../services/bookings': {

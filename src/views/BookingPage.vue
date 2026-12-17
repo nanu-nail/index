@@ -155,6 +155,7 @@
 </template>
 
 <script>
+import { formatBookingHour } from '../utils/bookingClosures'
 import PageNotice from '../components/PageNotice.vue'
 import QRCode from 'qrcode'
 import { authState, signInWithGoogle } from '../services/auth'
@@ -414,12 +415,10 @@ export default {
       this.selectedHour = null
       this.errorMessage = ''
     },
-    formatHour (hour) {
-      return `${String(hour).padStart(2, '0')}:00`
-    },
+    formatHour: formatBookingHour,
     formatEndHour (hour, duration) {
       if (hour === null || !duration) return ''
-      const totalMinutes = hour * 60 + Number(duration)
+      const totalMinutes = Math.round(hour * 60) + Number(duration)
       const endHour = Math.floor(totalMinutes / 60)
       const minute = String(totalMinutes % 60).padStart(2, '0')
       return `${String(endHour).padStart(2, '0')}:${minute}`

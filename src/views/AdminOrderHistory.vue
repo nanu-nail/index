@@ -54,6 +54,7 @@
 </template>
 
 <script>
+import { formatBookingHour } from '../utils/bookingClosures'
 import AdminBookingCalendar from '../components/AdminBookingCalendar.vue'
 import AuthControl from '../components/AuthControl.vue'
 import PageNotice from '../components/PageNotice.vue'
@@ -101,7 +102,7 @@ export default {
       return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', weekday: 'short' }).format(date) : '日期未留存'
     },
     formatTime (value, fallbackHour) {
-      if (!value) return Number.isInteger(fallbackHour) ? `${String(fallbackHour).padStart(2, '0')}:00` : ''
+      if (!value) return Number.isFinite(fallbackHour) ? formatBookingHour(fallbackHour) : ''
       return new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(this.toDate(value))
     },
     changeMonth (offset) {

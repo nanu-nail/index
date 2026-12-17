@@ -55,7 +55,23 @@ const available = (duration, closures = [], locks = []) => plain(bookings.getAva
 assert.deepEqual(available(120), [10, 11, 12, 13, 14, 15, 16, 17], 'existing behavior without closures')
 assert.deepEqual(available(120, lunch), [10, 14, 15, 16, 17])
 assert.deepEqual(available(180, lunch), [14, 15, 16], 'full duration includes add-ons')
-assert.deepEqual(available(120, lunch, [14]), [10], 'existing start gap still applies')
+assert.deepEqual(available(120, lunch, [14]), [10], 'legacy lock still occupies 14:00–18:00')
+for (const duration of [60, 90, 150, 170, 211, 300]) {
+  const end = 600 + duration
+  const free = bookedMinutes => plain(bookings.getAvailableStartHours(date, { durationMinutes: bookedMinutes }, [10, 17], settings, now, [], { 10: end, 17: 1140 }))
+  assert.deepEqual(free(1020 - end), [end / 60], 'exact fit between bookings')
+  assert.deepEqual(free(1021 - end), [], 'one minute of overlap')
+  assert.equal(utils.formatBookingHour(end / 60), utils.formatMinute(end))
+}
+assert.equal(bookings.hasBookingTimeConflict(12, 90, [11.5], { m690: 780 }), true)
+assert.equal(bookings.hasBookingTimeConflict(13, 90, [11.5], { m690: 780 }), false)
+const decemberSlots = durationMinutes => plain(bookings.getAvailableStartHours(
+  '2026-12-24', { durationMinutes }, [10, 17, 21], { ...settings, closeHour: 23 },
+  new Date('2026-12-17T00:00:00+08:00'), [], { 10: 810, 17: 1260, 21: 1350 }
+)).map(utils.formatBookingHour)
+assert.deepEqual(decemberSlots(90), ['13:30', '14:00', '15:00'])
+assert.deepEqual(decemberSlots(210), ['13:30'])
+assert.deepEqual(decemberSlots(211), [])
 assert.deepEqual(available(120, [range(0, 1440)]), [])
 assert.deepEqual(available(241), [10, 11, 12, 13, 14], 'durations above four hours are allowed')
 assert.deepEqual(available(540), [10], 'full business day is allowed')
@@ -191,6 +207,11 @@ async function checkTransactions () {
   documents[dayWrite.ref] = { startHours: [10, 16], endMinutesByStart: { 10: 900, 16: 1080 } }
   await currentBookings.setBookingStatus({ id: 'cancel-test', ...documents['bookings/cancel-test'] }, 'cancelled')
   assert.deepEqual(plain(writes.find(write => write.ref === dayWrite.ref).value.endMinutesByStart), { 16: 1080 }, 'cancelling removes only its end-time lock')
+  writes = []
+  documents['bookings/cancel-test'].startHour = 11.5
+  documents[dayWrite.ref] = { startHours: [10, 11.5], endMinutesByStart: { 10: 690, m690: 780 } }
+  await currentBookings.setBookingStatus({ id: 'cancel-test', ...documents['bookings/cancel-test'] }, 'cancelled')
+  assert.deepEqual(plain(writes.find(write => write.ref === dayWrite.ref).value.endMinutesByStart), { 10: 690 })
   writes = []
 
   let committed = 0

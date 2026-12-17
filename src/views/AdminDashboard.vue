@@ -129,7 +129,7 @@
           <form class="admin-form" @submit.prevent="saveHours">
             <h3>每日營業時間</h3>
             <div class="form-row"><label>開始時間<select v-model.number="settings.openHour"><option v-for="hour in allHours" :key="hour" :value="hour">{{ formatHour(hour) }}</option></select></label><label>結束時間<select v-model.number="settings.closeHour"><option v-for="hour in closingHours" :key="hour" :value="hour">{{ formatHour(hour) }}</option></select></label></div>
-            <p class="form-hint">目前為每小時一個開始時段，兩筆預約開始時間至少相隔 4 小時。最後時段會依服務時間及結束時間自動限制。</p>
+            <p class="form-hint">可從整點或上一筆預約結束時開始。排程依服務預估時間（含預留時間）及加購時間計算。</p>
             <button class="primary-action" type="submit" :disabled="saving">{{ saving ? '儲存中…' : '儲存營業時間' }}</button>
           </form>
           <section class="schedule-panel" aria-labelledby="calendar-panel-title">
@@ -239,7 +239,7 @@ import { getAllBookings, setBookingCustomerName, setBookingPrice, setBookingStat
 import getBookingTotalPrice, { getBookingAddOnSummary } from '../utils/getBookingTotalPrice'
 import { getBookingIncomeAmount } from '../utils/bookingIncome'
 import formatDuration from '../utils/formatDuration'
-import { normalizeClosureRanges, overlapsClosure, remainingBusinessRanges, formatMinute } from '../utils/bookingClosures'
+import { normalizeClosureRanges, overlapsClosure, remainingBusinessRanges, formatMinute, formatBookingHour } from '../utils/bookingClosures'
 import {
   getBookingClosures,
   saveBookingClosuresBatch,
@@ -324,7 +324,7 @@ export default {
       return this.bookings.filter(booking => {
         if (!['pending', 'confirmed'].includes(booking.status)) return false
         const date = getTaipeiDateString(this.timestampDate(booking.date))
-        return this.selectedClosureDates.includes(date) && overlapsClosure(booking.startHour * 60, booking.startHour * 60 + Number(booking.durationMinutes), this.closureDraftRanges)
+        return this.selectedClosureDates.includes(date) && overlapsClosure(Math.round(booking.startHour * 60), Math.round(booking.startHour * 60) + Number(booking.durationMinutes), this.closureDraftRanges)
       })
     },
     closureConflictKey () {
@@ -622,9 +622,7 @@ export default {
         this.savingBookingPrice = false
       }
     },
-    formatHour (hour) {
-      return `${String(hour).padStart(2, '0')}:00`
-    },
+    formatHour: formatBookingHour,
     formatDate (date) {
       const value = date && typeof date.toDate === 'function' ? date.toDate() : date
       return new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(value)
@@ -726,7 +724,7 @@ export default {
       this.saving = true
       try {
         await saveBookingSettings(this.settings)
-        this.settings = { ...this.settings, minStartGapHours: 4, timeZone: 'Asia/Taipei' }
+        this.settings = { ...this.settings, timeZone: 'Asia/Taipei' }
         this.flash('營業時間已儲存。')
       } catch (error) {
         this.flash(error.message || '營業時間儲存失敗。', true)

@@ -68,7 +68,7 @@ export default {
         const blockedDate = this.blockedDates.find(item => item.date === date && item.active)
         const closure = this.bookingClosures.find(item => item.date === date)
         const events = (bookingsByDate[date] || []).map(booking => ({
-          key: `booking-${booking.id}`, type: 'booking', startMinute: Number(booking.startHour) * 60, booking,
+          key: `booking-${booking.id}`, type: 'booking', startMinute: Math.round(booking.startHour * 60), booking,
           amount: this.history ? getBookingIncomeAmount(booking) : null
         }))
         if (!blockedDate && closure) {
