@@ -6,7 +6,7 @@
       <span class="confirmed">已確認（待完成）</span>
       <span class="pending">待確認</span>
     </div>
-    <div class="calendar-scroll">
+    <div :class="{ 'history-calendar': history }">
       <div class="confirmed-calendar-weekdays"><span v-for="weekday in '日一二三四五六'" :key="weekday">{{ weekday }}</span></div>
       <div class="confirmed-calendar-grid">
         <div v-for="cell in cells" :key="cell.key" class="confirmed-calendar-cell" :class="{ 'confirmed-calendar-cell--empty': !cell.date }">
@@ -19,7 +19,7 @@
                 <b>{{ formatMinute(event.startMinute) }}</b>
                 <span>{{ event.booking.customerName || event.booking.customerEmail || '未提供姓名' }}</span>
                 <small>{{ event.booking.serviceName || '未留存服務名稱' }}</small>
-                <span v-if="history">{{ amountLabel(event.booking) }}</span>
+                <span v-if="history" class="amount"><template v-if="event.amount !== null"><span class="currency">NT$ </span>{{ event.amount.toLocaleString('zh-TW') }}</template><template v-else>待填金額</template></span>
               </template>
             </div>
           </template>
@@ -68,7 +68,8 @@ export default {
         const blockedDate = this.blockedDates.find(item => item.date === date && item.active)
         const closure = this.bookingClosures.find(item => item.date === date)
         const events = (bookingsByDate[date] || []).map(booking => ({
-          key: `booking-${booking.id}`, type: 'booking', startMinute: Number(booking.startHour) * 60, booking
+          key: `booking-${booking.id}`, type: 'booking', startMinute: Number(booking.startHour) * 60, booking,
+          amount: this.history ? getBookingIncomeAmount(booking) : null
         }))
         if (!blockedDate && closure) {
           closure.ranges.forEach((range, index) => events.push({
@@ -83,11 +84,7 @@ export default {
     }
   },
   methods: {
-    formatMinute,
-    amountLabel (booking) {
-      const amount = getBookingIncomeAmount(booking)
-      return amount === null ? '待填金額' : 'NT$ ' + amount.toLocaleString('zh-TW')
-    }
+    formatMinute
   }
 }
 </script>
@@ -115,7 +112,15 @@ export default {
 .pending{background:#fae8de;color:#874b35;--accent:#cf8768}
 .confirmed-calendar-closure{background:#fff9e9}
 .confirmed-calendar-event small{color:inherit}
-.calendar-scroll{overflow-x:auto}
-.confirmed-calendar-grid,.confirmed-calendar-weekdays{min-width:700px}
-@media(max-width:600px){.confirmed-calendar{padding:8px}}
+@media(max-width:700px){
+  .confirmed-calendar{padding:6px 3px}
+  .confirmed-calendar-grid,.confirmed-calendar-weekdays{gap:2px}
+  .confirmed-calendar-cell{min-height:65px;padding:3px 1px}
+  .confirmed-calendar-cell>strong{margin-left:2px}
+  .confirmed-calendar-event{padding:3px 1px;font-size:11px;text-align:center}
+  .confirmed-calendar-event b{font:600 11px/1.3 Arial,sans-serif}
+  .confirmed-calendar-event small,.currency{display:none}
+  .history-calendar .confirmed-calendar-event small{display:block}
+  .amount{font:11px/1.3 Arial,sans-serif}
+}
 </style>
